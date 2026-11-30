@@ -9,6 +9,7 @@ import {
   getToken,
   type AnalyzeResponse,
   type Decision,
+  decisionLabel,
 } from "@/lib/api";
 import ConfidenceMeter from "@/app/components/ConfidenceMeter";
 import Markdown from "@/app/components/Markdown";
@@ -18,19 +19,21 @@ const DECISION_STYLE: Record<Decision, string> = {
   BUY: styles.decisionBuy,
   SELL: styles.decisionSell,
   HOLD: styles.decisionHold,
+  AVOID: styles.decisionHold,
 };
 
 const METER_COLOR: Record<Decision, string> = {
   BUY: "var(--color-buy)",
   SELL: "var(--color-sell)",
   HOLD: "var(--foreground-muted)",
+  AVOID: "var(--foreground-muted)",
 };
 
 function formatMetric(value: number | null, suffix = ""): string {
   return value === null ? "—" : `${value}${suffix}`;
 }
 
-type Verdict = { decision: Decision; confidence: number; rationale: string };
+type Verdict = { decision: Decision; held_qty?: number; confidence: number; rationale: string };
 
 export default function AnalyzePage() {
   const router = useRouter();
@@ -146,7 +149,7 @@ export default function AnalyzePage() {
             <span className={`${styles.symbol} mono`}>{symbol.trim().toUpperCase()}</span>
             {verdict ? (
               <span className={`${styles.decisionBadge} ${DECISION_STYLE[verdict.decision]}`}>
-                {verdict.decision}
+                {decisionLabel(verdict.decision, verdict.held_qty)}
               </span>
             ) : (
               <span className={styles.liveTag}>
@@ -189,7 +192,7 @@ export default function AnalyzePage() {
 
           {verdict && (
             <>
-              <ConfidenceMeter confidence={verdict.confidence} color={METER_COLOR[verdict.decision]} />
+              <ConfidenceMeter confidence={Math.round(verdict.confidence * 100)} color={METER_COLOR[verdict.decision]} />
               <div className={styles.rationale}>
                 {!done && (
                   <span className={styles.provisionalTag}>PROVISIONAL — debate may continue </span>
