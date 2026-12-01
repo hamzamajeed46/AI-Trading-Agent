@@ -3,6 +3,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     database_url: str
+    frontend_origin: str = "http://localhost:3000"
     groq_api_key: str = ""
     jwt_secret: str
     jwt_algorithm: str = "HS256"
