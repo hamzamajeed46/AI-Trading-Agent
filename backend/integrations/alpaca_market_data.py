@@ -53,6 +53,9 @@ class AlpacaMarketDataProvider:
 
     def get_bars(self, symbol: str, lookback_days: int) -> list[Bar]:
         start = datetime.now(timezone.utc) - timedelta(days=lookback_days)
+        return self.get_bars_since(symbol, start)
+
+    def get_bars_since(self, symbol: str, start: datetime) -> list[Bar]:
         request = StockBarsRequest(symbol_or_symbols=[symbol], timeframe=TimeFrame.Day, start=start)
         bar_set = self._client.get_stock_bars(request)
         return [
@@ -93,6 +96,9 @@ class AlpacaCryptoMarketDataProvider:
 
     def get_bars(self, symbol: str, lookback_days: int) -> list[Bar]:
         start = datetime.now(timezone.utc) - timedelta(days=lookback_days)
+        return self.get_bars_since(symbol, start)
+
+    def get_bars_since(self, symbol: str, start: datetime) -> list[Bar]:
         request = CryptoBarsRequest(symbol_or_symbols=[symbol], timeframe=TimeFrame.Day, start=start)
         bar_set = self._client.get_crypto_bars(request)
         return [

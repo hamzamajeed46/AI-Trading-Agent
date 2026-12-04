@@ -1,7 +1,7 @@
 import asyncio
 import json
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -15,7 +15,7 @@ from app.schemas.recommendations import (
     StartRecommendationRequest,
 )
 from db.models import User
-from db.session import get_db
+from db.session import SessionLocal, get_db
 from services.broker_service import NoBrokerConnectionError, build_provider_for_user
 from services.signal_service import (
     RecommendationNotFoundError,
@@ -27,6 +27,10 @@ from services.signal_service import (
     start_recommendation,
     stream_signal,
 )
+from services.forward_test_service import (
+    record_forward_test_call,
+    run_forward_test_scoring_background,
+)
 
 router = APIRouter(tags=["recommendations"])
 
@@ -34,6 +38,7 @@ router = APIRouter(tags=["recommendations"])
 @router.post("/analyze/{symbol}", response_model=AnalyzeResponse)
 async def analyze(
     symbol: str,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
@@ -44,6 +49,7 @@ async def analyze(
     except Exception as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=friendly_error_message(exc))
 
+    background_tasks.add_task(run_forward_test_scoring_background)
     return {
         "symbol": result["symbol"],
         "asset_name": result["asset_name"],
@@ -62,6 +68,7 @@ async def analyze(
 @router.post("/analyze/{symbol}/stream")
 def analyze_stream(
     symbol: str,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> StreamingResponse:
@@ -77,7 +84,16 @@ def analyze_stream(
 
     def event_generator():
         try:
-            for update in stream_signal(provider, symbol, held_qty):
+            def save_call(result: dict) -> None:
+                with SessionLocal() as call_db:
+                    record_forward_test_call(
+                        call_db,
+                        current_user.id,
+                        result,
+                        "analyze_stream",
+                    )
+
+            for update in stream_signal(provider, symbol, held_qty, on_complete=save_call):
                 yield json.dumps(update, default=str) + "\n"
         except Exception as exc:
             # Mid-stream failures (e.g. a Groq API error) can't become an
@@ -91,18 +107,26 @@ def analyze_stream(
     # newline-delimited JSON: one node's output per line, not SSE framing --
     # there's no need for SSE's reconnect/event-id machinery for a single
     # one-shot streamed response.
-    return StreamingResponse(event_generator(), media_type="application/x-ndjson")
+    background_tasks.add_task(run_forward_test_scoring_background)
+    return StreamingResponse(
+        event_generator(),
+        media_type="application/x-ndjson",
+        background=background_tasks,
+    )
 
 
 @router.post("/recommendations", response_model=RecommendationSummary)
 async def create_recommendation(
     payload: StartRecommendationRequest,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     graph=Depends(get_signal_graph),
 ) -> dict:
     try:
-        return await start_recommendation(graph, db, current_user.id, payload.symbol)
+        result = await start_recommendation(graph, db, current_user.id, payload.symbol)
+        background_tasks.add_task(run_forward_test_scoring_background)
+        return result
     except NoBrokerConnectionError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     except Exception as exc:

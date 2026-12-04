@@ -23,7 +23,7 @@ export default function NavBar() {
     const check = getToken() ? me() : Promise.resolve(null);
     check
       .then(setUser)
-      .catch(() => clearToken())
+      .catch(() => setUser(null))
       .finally(() => setLoading(false));
   }, [pathname]);
 

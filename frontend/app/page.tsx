@@ -58,7 +58,10 @@ export default function Home() {
 
   useEffect(() => {
     const check = getToken() ? me() : Promise.resolve(null);
-    check.then(setUser).finally(() => setChecked(true));
+    check
+      .then(setUser)
+      .catch(() => setUser(null))
+      .finally(() => setChecked(true));
   }, []);
 
   const cta = (

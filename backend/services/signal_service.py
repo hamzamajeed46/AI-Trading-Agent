@@ -1,6 +1,6 @@
 import asyncio
 import uuid
-from typing import Iterator
+from typing import Callable, Iterator
 
 from langgraph.types import Command
 from sqlalchemy.orm import Session
@@ -9,6 +9,7 @@ from db.models import Approval, Recommendation
 from graph.providers import MarketDataProvider
 from graph.signal_graph import build_signal_graph
 from services.broker_service import build_broker_for_user, build_provider_for_user
+from services.forward_test_service import record_forward_test_call
 
 
 class RecommendationNotFoundError(Exception):
@@ -24,6 +25,7 @@ def _initial_state(symbol: str, held_qty: float = 0.0) -> dict:
         "symbol": symbol.upper(),
         "asset_name": None,
         "price_at_call": 0.0,
+        "price_at_call_timestamp": None,
         "metrics": {},
         "bull_args": [],
         "bear_args": [],
@@ -65,10 +67,17 @@ def run_signal_for_user(db: Session, user_id: str, symbol: str) -> dict:
     held_qty = get_held_qty_for_user(db, user_id, symbol)
     graph = build_signal_graph(include_execution=False)
     config = {"configurable": {"market_data_provider": provider}, "recursion_limit": 25}
-    return graph.invoke(_initial_state(symbol, held_qty), config=config)
+    result = graph.invoke(_initial_state(symbol, held_qty), config=config)
+    record_forward_test_call(db, user_id, result, "analyze")
+    return result
 
 
-def stream_signal(provider: MarketDataProvider, symbol: str, held_qty: float = 0.0) -> Iterator[dict]:
+def stream_signal(
+    provider: MarketDataProvider,
+    symbol: str,
+    held_qty: float = 0.0,
+    on_complete: Callable[[dict], None] | None = None,
+) -> Iterator[dict]:
     """Yields one {node_name: partial_state} dict per completed node, instead
     of blocking until the whole graph finishes -- lets a caller (the
     /analyze/{symbol}/stream endpoint) show each debate round as it's
@@ -79,7 +88,17 @@ def stream_signal(provider: MarketDataProvider, symbol: str, held_qty: float = 0
     Same preview shape as run_signal_for_user -- see its docstring."""
     graph = build_signal_graph(include_execution=False)
     config = {"configurable": {"market_data_provider": provider}, "recursion_limit": 25}
-    yield from graph.stream(_initial_state(symbol, held_qty), config=config, stream_mode="updates")
+    final_state = _initial_state(symbol, held_qty)
+    for update in graph.stream(_initial_state(symbol, held_qty), config=config, stream_mode="updates"):
+        for node_update in update.values():
+            for key, value in node_update.items():
+                if key in {"bull_args", "bear_args"}:
+                    final_state[key] = final_state.get(key, []) + value
+                else:
+                    final_state[key] = value
+        yield update
+    if on_complete is not None:
+        on_complete(final_state)
 
 
 def _to_summary(thread_id: str, result: dict) -> dict:
@@ -142,6 +161,7 @@ async def start_recommendation(app_graph, db: Session, user_id: str, symbol: str
     config = _recommendation_config(db, user_id, thread_id, symbol)
     held_qty = await asyncio.to_thread(get_held_qty_for_user, db, user_id, symbol)
     result = await app_graph.ainvoke(_initial_state(symbol, held_qty), config=config)
+    record_forward_test_call(db, user_id, result, "recommendation")
     return _to_summary(thread_id, result)
 
 

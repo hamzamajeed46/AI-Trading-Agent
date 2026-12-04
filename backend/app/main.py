@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.deps import lifespan
-from app.routers import auth, broker, recommendations
+from app.routers import auth, broker, forward_test, recommendations
 
 app = FastAPI(title="AI Trading Agent", lifespan=lifespan)
 
@@ -18,6 +18,7 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(broker.router)
 app.include_router(recommendations.router)
+app.include_router(forward_test.router)
 
 
 @app.get("/health")

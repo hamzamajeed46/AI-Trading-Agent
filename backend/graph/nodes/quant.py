@@ -26,6 +26,7 @@ def quant_node(state: SignalState, config: RunnableConfig) -> dict:
         return {
             "asset_name": asset_name,
             "price_at_call": bars[-1].close if bars else 0.0,
+            "price_at_call_timestamp": bars[-1].timestamp if bars else None,
             "metrics": {"trend_pct": None, "volatility_pct": None, "sma_20": None, "sma_50": None},
         }
 
@@ -45,4 +46,9 @@ def quant_node(state: SignalState, config: RunnableConfig) -> dict:
         "sma_50": round(_sma(closes, 50), 2) if _sma(closes, 50) is not None else None,
     }
 
-    return {"asset_name": asset_name, "price_at_call": price_at_call, "metrics": metrics}
+    return {
+        "asset_name": asset_name,
+        "price_at_call": price_at_call,
+        "price_at_call_timestamp": bars[-1].timestamp,
+        "metrics": metrics,
+    }

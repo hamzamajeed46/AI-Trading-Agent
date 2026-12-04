@@ -1,4 +1,5 @@
 import operator
+from datetime import datetime
 from typing import Annotated, TypedDict
 
 
@@ -6,6 +7,7 @@ class SignalState(TypedDict):
     symbol: str
     asset_name: str | None
     price_at_call: float
+    price_at_call_timestamp: datetime | None
     metrics: dict
     bull_args: Annotated[list[str], operator.add]
     bear_args: Annotated[list[str], operator.add]

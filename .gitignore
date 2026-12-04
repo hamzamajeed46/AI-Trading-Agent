@@ -159,3 +159,5 @@ desktop.ini
 ### ==============================
 *.env.docker
 docker-compose.override.yml
+.vercel
+.env*
